@@ -526,5 +526,5 @@ The detector needs about 40 readings to learn what "normal" looks like at your
 location before it will report anything — at a 2-second poll that is roughly 80
 seconds. Once it settles, breathe on the sensor and watch the event log.
 
-See [README.md](README.md) for what the project does and how the detection
+See [README.md](../README.md) for what the project does and how the detection
 works.
