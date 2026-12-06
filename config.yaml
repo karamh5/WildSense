@@ -30,7 +30,7 @@ sensor:
   #   dht22         Pi 3 / Pi 4 / Pi Zero 2 W -- userspace bit-bang via Blinka
   #   dht22_kernel  Pi 5                      -- the kernel's IIO driver
   # The Pi 5 replaced the GPIO block Blinka drives, so `dht22` cannot work
-  # there. Same wiring, same GPIO4, different driver. See HARDWARE_SETUP.md.
+  # there. Same wiring, same GPIO4, different driver. See docs/hardware.md.
   active: synthetic
 
   packs:

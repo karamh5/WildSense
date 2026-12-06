@@ -17,7 +17,7 @@ Enable it once, in `/boot/firmware/config.txt`:
     dtoverlay=dht11,gpiopin=4
 
 ...then reboot. GPIO4 is the overlay's own default and is the pin
-HARDWARE_SETUP.md already has you wire, so **nothing on the breadboard
+docs/hardware.md already has you wire, so **nothing on the breadboard
 changes** -- this is a software swap, not a rewiring.
 
 After the reboot the sensor appears as an IIO device:

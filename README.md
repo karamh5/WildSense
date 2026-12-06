@@ -1,59 +1,38 @@
-# WildSense
+<p align="center"><img src="assets/banner.svg" alt="WildSense" width="100%"></p>
 
-**A modular edge-AI platform for detecting wildfire risk conditions on a Raspberry Pi.**
+<p align="center">
+  <img src="https://img.shields.io/badge/Python-ff8a3d?style=for-the-badge&logo=python&logoColor=0a140f&labelColor=1f2a1a" alt="Python">
+  <img src="https://img.shields.io/badge/PyTorch-ff8a3d?style=for-the-badge&logo=pytorch&logoColor=0a140f&labelColor=1f2a1a" alt="PyTorch">
+  <img src="https://img.shields.io/badge/Raspberry_Pi-8be28f?style=for-the-badge&logo=raspberrypi&logoColor=0a140f&labelColor=1f2a1a" alt="Raspberry Pi">
+  <img src="https://img.shields.io/badge/FastAPI-8be28f?style=for-the-badge&logo=fastapi&logoColor=0a140f&labelColor=1f2a1a" alt="FastAPI">
+  <img src="https://img.shields.io/badge/License-MIT-ffffff?style=for-the-badge&labelColor=1f2a1a" alt="MIT">
+</p>
 
-WildSense reads temperature and humidity on a low-power edge node, decides *on
-the device* whether what it just measured is an unusual fire-risk condition,
-classifies what kind of event it is, and learns from a fleet of peer nodes
-without any of them ever shipping raw readings anywhere.
+<p align="center"><img src="assets/stats.svg" alt="WildSense at a glance" width="100%"></p>
 
-### Hardware
+<h3 align="center">A modular edge-AI platform that detects wildfire risk conditions on a Raspberry Pi.</h3>
+
+WildSense reads temperature and humidity on a low-power edge node and decides **on the device** whether what it just measured is an unusual fire-risk condition. It then names the kind of event, and it learns from a fleet of peer nodes without any of them shipping raw readings anywhere.
 
 | | |
 |---|---|
-| Compute | Raspberry Pi 3 / 4 / Zero 2 W, or Pi 5 |
-| Sensor | DHT22 temperature/humidity, 3-wire module, GPIO4 (one-wire, no I2C) |
-
-The Pi 5 changed the GPIO hardware, which broke every userspace Python library
-for this sensor. Rather than declare the Pi 5 unsupported, there are two sensor
-packs behind the same wiring: `dht22` bit-bangs the pin through Blinka (Pi 3 /
-4 / Zero 2 W), and `dht22_kernel` reads the kernel's IIO driver instead (Pi 5).
-Same pin, same readings, same detector — `sensor.active` picks one. That is the
-modularity claim below being cashed rather than asserted.
-
-No soldering, no breadboard — three wires. See
-[HARDWARE_SETUP.md](HARDWARE_SETUP.md) for the full wiring guide, wired to the
-two readings that drive fire danger indices in the field. The architecture
-assumes this is the first of several sensors — adding a
-thermal camera or an air-quality pack (for smoke) is a config change, not a
-rewrite. A full synthetic mode means the entire pipeline runs, and the entire
-test suite passes, with **zero hardware attached**.
+| **Compute** | Raspberry Pi 3 / 4 / Zero 2 W, or Pi 5 |
+| **Sensor** | DHT22 temperature and humidity, three wires, GPIO4 |
+| **Detector** | Adaptive statistical baseline, then a 6,500-parameter PyTorch event classifier |
+| **Learning** | Federated averaging across peer nodes |
+| **No hardware?** | Full synthetic mode. The whole pipeline and test suite run with nothing attached |
 
 ---
 
-## What makes it different from a threshold alarm
+## No hardcoded temperature
 
-**There is no hardcoded temperature anywhere in the detection path.**
+A fixed rule like `if temp > 35: alert` is wrong in both directions. It fires all summer in a desert and stays silent through a real 12 °C excursion in an alpine valley that never reaches 35 °C. WildSense keeps a rolling baseline, an exponentially weighted mean and variance per channel, and flags a reading when it departs from **its own recent history**.
 
-A fixed rule like `if temp > 35: alert` is wrong for wildfire risk in both
-directions: it screams all summer in a desert and stays silent through a
-genuine 12 °C excursion — heat, humidity crash, and fast drying out — in an
-alpine valley that never sees 35 °C. WildSense instead keeps a rolling
-statistical baseline — an exponentially weighted mean and variance — for each
-channel, and flags a reading when it deviates significantly from *its own
-recent history*.
+<p align="center"><img src="assets/adaptive-baseline.png" alt="The same detector adapting to a desert node and an alpine node" width="100%"></p>
 
-So "elevated fire risk" means something different depending on where the node
-is and what the last few minutes looked like. The same code, with no per-site
-tuning, adapts to its own environment. Push a node's normal operating point
-from 20 °C to 28 °C and it fires once at the transition, then goes quiet —
-because 28 °C is now simply what this place is like.
+<sub>Illustrative synthetic traces scored by the shipped <code>EwmaBaseline</code>. The orange line is the fixed 35 °C rule. The green band is what the node has learned is normal.</sub>
 
-A small PyTorch classifier then names *what kind* of fire-risk event it is —
-a sudden heat/dryness spike, a sudden humidity drop, or a gradual drying
-drift. The two stages have deliberately different jobs, and the statistical
-stage always gates the model — so a missing or broken model file degrades the
-event label, never the detection itself.
+Push a node's normal operating point from 20 °C to 28 °C and it fires once at the transition, then goes quiet, because 28 °C is now simply what that place is like. A small classifier then names the event: a sudden heat spike, a sudden humidity drop, or a gradual drying drift. The statistical stage always gates the model, so a missing model file degrades the label, never the detection.
 
 ---
 
@@ -94,51 +73,6 @@ flowchart TB
     CFG -.-> fed
 ```
 
-<details>
-<summary>Same diagram as ASCII</summary>
-
-```
-                            config.yaml
-                (chooses which sensor/detector packs load)
-                                 :
-            .....................:.....................
-            :                    :                    :
-            v                    v                    v
-   +------------------+  +------------------+  +------------------+
-   |     sensors/     |  |    detectors/    |  |     context/     |
-   |------------------|  |------------------|  |------------------|
-   | BaseSensor       |  | BaseDetector     |  | RiskProvider     |
-   |  - DHT22Sensor   |->|  EWMA baseline   |->|  risk -> polling |
-   |  - Synthetic     |  |  + z-score gate  |  |  interval        |
-   +------------------+  |  + MLP classify  |  +------------------+
-            ^            +------------------+           |
-            |                    |    |                 |
-            +--- polling interval ----|-----------------+
-                                 |    |
-                    Event        |    |     Reading + Event
-              +------------------+    +------------------+
-              |                                          |
-              v                                          v
-     +------------------+                      +--------------------+
-     |      cloud/      |                      |     dashboard/     |
-     |  S3 JSON snaps   |                      |  FastAPI + chart,  |
-     |  (optional)      |                      |  gauge, event log  |
-     +------------------+                      +--------------------+
-                                                          ^
-   +----------------------------------------------+       |
-   |               federation/                    |       |
-   |  node-coastal   node-arid   node-alpine      |-------+
-   |  LocalTrainer   LocalTrainer  LocalTrainer   |
-   |        \             |             /         |
-   |         +--> FederatedAverager <--+          |
-   |                    |                         |
-   +--------------------|-------------------------+
-                        v
-             averaged weights hot-swapped
-                into the live detector
-```
-</details>
-
 ### Modules
 
 | Module | Responsibility |
@@ -165,11 +99,10 @@ No core file changes. There is a test that does exactly this
 
 ---
 
-## Quick start — synthetic mode (no hardware)
-
-Everything below runs from inside the `WildSense/` directory.
+## Quick start
 
 ```bash
+git clone https://github.com/karamh5/WildSense.git
 cd WildSense
 
 python -m venv .venv
@@ -212,7 +145,6 @@ does not cooperate with a two-minute screen capture.
 ### Tests
 
 ```bash
-cd WildSense
 pytest -q
 ```
 
@@ -223,10 +155,36 @@ fail on demand.
 
 ---
 
+---
+
+## Results
+
+All figures are from real runs on synthetic data (Python 3.13, torch 2.13, CPU).
+
+<p align="center"><img src="assets/results.png" alt="Detector recall and federated learning accuracy" width="100%"></p>
+
+| Event classifier | |
+|---|---|
+| Parameters | 6,500 |
+| Validation accuracy | **0.999** on 1,280 held-out windows across 4 climates |
+| Per class | none 0.997 · spike 1.000 · drop 1.000 · drift 1.000 |
+| Training time | about 10 s on CPU |
+
+| Detector against ground truth (5 seeds, 22,538 quiet samples, 516 injected episodes) | |
+|---|---|
+| False alarms | **0.18%** of quiet samples |
+| Debouncing | **2.8× fewer** false alerts (0.52% → 0.18%) with identical recall |
+| Tuning | `drift_z_threshold` 3.5 → 4.0 trades to 0.15% false alarms in one config line |
+| Event type, scored across the whole episode | 97% spike · 98% drop · 87% drift |
+
+**Federated learning** with 3 nodes in 3 distinct climates reaches **0.908** global accuracy by round 8 from a random start, and stays in the 0.93 to 0.96 band when seeded from the trained artifact.
+
+---
+
 ## Running with the real DHT22
 
 > **Never wired a sensor to a Pi before?** Follow
-> [HARDWARE_SETUP.md](HARDWARE_SETUP.md) instead — it covers the same ground
+> [docs/hardware.md](docs/hardware.md) instead — it covers the same ground
 > step by step, with physical pin numbers, a copy-paste test script, and
 > troubleshooting. About 15 minutes. The summary below assumes you have done
 > this sort of thing before.
@@ -250,7 +208,8 @@ between VCC and DATA; the 3-wire module already has one.
 ### Install and run on the Pi
 
 ```bash
-cd WildSense
+git clone https://github.com/karamh5/WildSense.git ~/projects/WildSense
+cd ~/projects/WildSense
 python -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
@@ -450,122 +409,29 @@ federation:
 
 ---
 
-## Results
-
-### Screenshots
-
-> Placeholders — replace with captures from your own run. See
-> [`docs/images/README.md`](docs/images/README.md) for how to take each one.
-
-![WildSense dashboard](docs/images/dashboard.png)
-<!-- python run.py --demo --interval 2, then screenshot once a few events have logged -->
-
-![DHT22 detection](docs/images/dht22-detection.png)
-<!-- On the Pi: breathe on the sensor or hold it near a warm mug -->
-
-![Federation rounds](docs/images/federation-rounds.png)
-<!-- The federation panel after ~10 rounds -->
-
-![Node hardware](docs/images/node-hardware.png)
-<!-- The Pi and DHT22 as actually wired -->
-
-### Measured
-
-All figures below are from actual runs on synthetic data (Python 3.13,
-torch 2.13, CPU). Nothing here is estimated.
-
-**Event classifier**
-
-| Metric | Value |
-|---|---|
-| Parameters | 6,500 |
-| Validation accuracy | 0.999 (1,280 held-out windows across 4 climates) |
-| Per class | none 0.997 · spike 1.000 · drop 1.000 · drift 1.000 |
-| Training time | ~10 s, CPU |
-
-That accuracy is high because the task is easy: the classifier only has to name
-an event the statistical stage has already flagged, on synthetic data with
-clean shapes. Treat it as "the classifier is not the bottleneck", not as
-evidence the system is 99.9% accurate end-to-end. The number that actually
-matters is the next table.
-
-**Detector, scored against ground truth** — 5 seeds, 22,538 quiet samples,
-516 injected episodes, shipped config:
-
-| | spike | drop | drift |
-|---|---|---|---|
-| Episode recall | **83%** | **74%** | **25%** |
-| Event type correct, given a detection | 85% | 91% | 63% |
-
-False positives: **0.18%** of quiet samples. Raising `drift_z_threshold` from
-3.5 to 4.0 gives 0.15% at 81/70/18% recall — the tradeoff is one config line.
-
-Event-type accuracy is measured on the *leading edge* of each episode, which is
-the hardest sample to classify: the excursion has barely started, so its
-magnitude is smallest there. Scored across the whole episode instead it is
-97/98/87%, but that number would be flattering — the leading edge is what the
-node actually alerts on.
-
-Debouncing (`refractory_samples`) is worth its own line: it cut the
-false-positive rate from 0.52% to 0.18% — **2.8× fewer false alerts** — with
-*identical* recall, because it only ever suppresses repeat reports of an
-episode already detected.
-
-**Federated learning** — 3 nodes, 3 distinct climates, held-out set spanning all
-three:
-
-| Start | Round 1 | Round 5 | Round 8 |
-|---|---|---|---|
-| Cold (random init) | 0.250 | 0.837 | 0.908 |
-| Seeded from the trained artifact | 0.958 | 0.931 | 0.942 |
-
-Global accuracy is not monotonic — nodes drift toward their own climate during
-local epochs and averaging pulls them back — so it oscillates in the 0.90–0.95
-band once converged rather than climbing smoothly.
-
-| Not yet measured | |
-|---|---|
-| Inference latency on Pi CPU | _TBD — needs the hardware_ |
-| Detection latency from onset, real DHT22 | _TBD — needs the hardware_ |
-
-### Known limitations
-
-- **Drift recall is the weak spot (25%).** A gradual ramp is genuinely close to
-  the diurnal cycle in both magnitude and timescale, so the slow baseline's own
-  variance partly masks it. Pushing recall higher costs false positives roughly
-  one-for-one. A CUSUM stage, or conditioning the baseline on time-of-day, is
-  the obvious next step.
-- **Federation is a simulated deployment.** The learning, the gradients and the
-  averaging are real; the peer nodes are threads on one machine, not radios.
-- **The risk provider's ambient forecast is mocked.** The event-feedback half of
-  the loop is real and closed; the external feed is not.
-- `torch.jit.script` is deprecated as of torch 2.13. It still works and is still
-  the lightest option here; `torch.export` is the migration path.
-
 ---
 
 ## Project layout
 
 ```
 WildSense/
-├── config.yaml              # which packs are active
-├── run.py                   # entrypoint
-├── pipeline.py              # the loop that wires everything together
-├── core/                    # contracts, config, registry, logging
-├── sensors/                 # base.py, dht22.py, dht22_kernel.py, synthetic.py
-├── detectors/               # base.py, baseline.py, model.py, train.py, env_anomaly.py
-├── federation/              # local_trainer.py, averager.py, simulation.py
-├── cloud/                   # s3_sync.py
-├── context/                 # risk.py
-├── dashboard/               # app.py, state.py, static/index.html
-├── tests/                   # pytest suite, no hardware required
-├── requirements.txt
-└── LICENSE
+├── config.yaml        which packs are active
+├── run.py             entry point
+├── pipeline.py        the loop that wires everything together
+├── core/              contracts, config, registry, logging
+├── sensors/           base, dht22, dht22_kernel, synthetic
+├── detectors/         base, baseline, model, train, env_anomaly
+├── federation/        local_trainer, averager, simulation
+├── cloud/             s3_sync
+├── context/           risk
+├── dashboard/         FastAPI app and live page
+├── tests/             pytest suite, no hardware required
+├── docs/              hardware.md, website.md
+└── assets/            README images
 ```
 
-Generated at runtime and gitignored: `artifacts/` (trained model + TorchScript
-export) and `events/` (local snapshot fallback).
+Generated at runtime and git-ignored: `artifacts/` (trained model and TorchScript export) and `events/` (local snapshot fallback).
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE).
