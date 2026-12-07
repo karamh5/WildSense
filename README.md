@@ -1,10 +1,10 @@
 <p align="center"><img src="assets/banner.svg" alt="WILDSENSE" width="100%"></p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Python-8be28f?style=for-the-badge&logo=python&logoColor=0b0d10&labelColor=14181d" alt="Python">
-  <img src="https://img.shields.io/badge/PyTorch-8be28f?style=for-the-badge&logo=pytorch&logoColor=0b0d10&labelColor=14181d" alt="PyTorch">
-  <img src="https://img.shields.io/badge/Raspberry_Pi-8be28f?style=for-the-badge&logo=raspberrypi&logoColor=0b0d10&labelColor=14181d" alt="Raspberry Pi">
-  <img src="https://img.shields.io/badge/FastAPI-8be28f?style=for-the-badge&logo=fastapi&logoColor=0b0d10&labelColor=14181d" alt="FastAPI">
+  <img src="https://img.shields.io/badge/Python-8be28f?style=for-the-badge&logo=python&logoColor=white&labelColor=14181d" alt="Python">
+  <img src="https://img.shields.io/badge/PyTorch-8be28f?style=for-the-badge&logo=pytorch&logoColor=white&labelColor=14181d" alt="PyTorch">
+  <img src="https://img.shields.io/badge/Raspberry_Pi-8be28f?style=for-the-badge&logo=raspberrypi&logoColor=white&labelColor=14181d" alt="Raspberry Pi">
+  <img src="https://img.shields.io/badge/FastAPI-8be28f?style=for-the-badge&logo=fastapi&logoColor=white&labelColor=14181d" alt="FastAPI">
 </p>
 
 <h3 align="center">An edge node that decides on the device whether what it just measured is a fire-risk condition.</h3>
